@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use crate::board::{Board, transpose, unpack_row};
+use crate::board::{Board, col, unpack_row};
 
 fn heur_table() -> &'static [f32] {
     static T: OnceLock<Vec<f32>> = OnceLock::new();
@@ -57,6 +57,5 @@ fn row_heuristic(line: [u8; 4]) -> f32 {
 
 pub(crate) fn heur_board(b: Board) -> f32 {
     let t = heur_table();
-    let rows = |x: Board| (0..4).map(|r| t[((x >> (16 * r)) & 0xFFFF) as usize]).sum::<f32>();
-    rows(b) + rows(transpose(b))
+    (0..4).map(|i| t[((b >> (16 * i)) & 0xFFFF) as usize] + t[col(b, i) as usize]).sum()
 }

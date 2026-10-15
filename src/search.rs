@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use crate::board::{Board, count_distinct_tiles, count_empty, execute_move};
+use crate::board::{Board, count_distinct_tiles, empty_mask, execute_move};
 use crate::heuristic::heur_board;
 
 #[derive(Default)]
@@ -13,8 +13,12 @@ impl Hasher for MulHasher {
     fn write(&mut self, _: &[u8]) {
         unreachable!()
     }
-    fn write_u64(&mut self, x: u64) {
-        self.0 = x.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    // splitmix64 finalizer. A bare multiply leaves the low bits depending only on the low cells,
+    // and hashbrown picks buckets from the low bits, so similar boards piled into the same buckets.
+    fn write_u64(&mut self, mut x: u64) {
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        self.0 = x ^ (x >> 31);
     }
 }
 
@@ -39,15 +43,15 @@ impl Search {
                 }
             }
         }
-        let open = count_empty(b) as f32; // a legal move always leaves >= 1 empty cell
+        let mut empty = empty_mask(b);
+        let open = empty.count_ones() as f32; // a legal move always leaves >= 1 empty cell
         let cprob = cprob / open;
         let mut res = 0.0;
-        for i in 0..16 {
-            if (b >> (4 * i)) & 0xF == 0 {
-                let tile = 1u64 << (4 * i);
-                res += self.max_node(b | tile, cprob * 0.9) * 0.9;
-                res += self.max_node(b | (tile << 1), cprob * 0.1) * 0.1;
-            }
+        while empty != 0 {
+            let tile = empty & empty.wrapping_neg(); // lowest empty cell, as a "2" tile
+            empty &= empty - 1;
+            res += self.max_node(b | tile, cprob * 0.9) * 0.9;
+            res += self.max_node(b | (tile << 1), cprob * 0.1) * 0.1;
         }
         res /= open;
         if self.depth < CACHE_DEPTH_LIMIT {

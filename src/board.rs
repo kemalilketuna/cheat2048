@@ -6,18 +6,36 @@ use std::sync::OnceLock;
 
 pub type Board = u64;
 
+// up/down are indexed by a column read with `col` and return it already spread back into
+// column position, so vertical moves never transpose the board.
 struct MoveTables {
     left: Vec<u16>,
     right: Vec<u16>,
+    up: Vec<u64>,
+    down: Vec<u64>,
 }
 
 fn move_tables() -> &'static MoveTables {
     static T: OnceLock<MoveTables> = OnceLock::new();
     T.get_or_init(|| {
         let left: Vec<u16> = (0..=u16::MAX).map(|row| pack_row(slide_left(unpack_row(row)))).collect();
-        let right = (0..=u16::MAX).map(|row| reverse_row(left[reverse_row(row) as usize])).collect();
-        MoveTables { left, right }
+        let right: Vec<u16> = (0..=u16::MAX).map(|row| reverse_row(left[reverse_row(row) as usize])).collect();
+        let up = left.iter().map(|&r| unpack_col(r)).collect();
+        let down = right.iter().map(|&r| unpack_col(r)).collect();
+        MoveTables { left, right, up, down }
     })
+}
+
+/// Column `c` as a 16-bit row, top cell in the low nibble.
+pub(crate) fn col(b: Board, c: u32) -> u16 {
+    let x = (b >> (4 * c)) & 0x000F_000F_000F_000F;
+    (x | (x >> 12) | (x >> 24) | (x >> 36)) as u16
+}
+
+/// Inverse of `col` for column 0.
+fn unpack_col(row: u16) -> Board {
+    let x = row as Board;
+    (x | (x << 12) | (x << 24) | (x << 36)) & 0x000F_000F_000F_000F
 }
 
 pub(crate) fn unpack_row(row: u16) -> [u8; 4] {
@@ -67,18 +85,28 @@ fn apply_rows(b: Board, table: &[u16]) -> Board {
     })
 }
 
+fn apply_cols(b: Board, table: &[u64]) -> Board {
+    (0..4).fold(0, |acc, c| acc | table[col(b, c) as usize] << (4 * c))
+}
+
 pub fn execute_move(b: Board, mv: u8) -> Board {
     let t = move_tables();
     match mv {
-        0 => transpose(apply_rows(transpose(b), &t.left)),
-        1 => transpose(apply_rows(transpose(b), &t.right)),
+        0 => apply_cols(b, &t.up),
+        1 => apply_cols(b, &t.down),
         2 => apply_rows(b, &t.left),
         _ => apply_rows(b, &t.right),
     }
 }
 
+/// Bit 4*i is set iff cell i is empty.
+pub(crate) fn empty_mask(b: Board) -> u64 {
+    let x = b | (b >> 1);
+    !(x | (x >> 2)) & 0x1111_1111_1111_1111
+}
+
 pub fn count_empty(b: Board) -> u32 {
-    (0..16).filter(|i| (b >> (4 * i)) & 0xF == 0).count() as u32
+    empty_mask(b).count_ones()
 }
 
 pub fn max_rank(b: Board) -> u8 {
@@ -118,5 +146,11 @@ mod tests {
         assert_eq!(execute_move(1, 1), 1 << 48);
         let b = 0x0123_4567_89AB_CDEF;
         assert_eq!(transpose(transpose(b)), b);
+        // column moves must match the transpose-based definition
+        for b in [b, 0x1100_0220_0013_2100, 0x0001_0001_0002_0002] {
+            assert_eq!(execute_move(b, 0), transpose(apply_rows(transpose(b), &move_tables().left)));
+            assert_eq!(execute_move(b, 1), transpose(apply_rows(transpose(b), &move_tables().right)));
+            assert_eq!((0..4).map(|c| col(b, c)).collect::<Vec<_>>(), (0..4).map(|r| (transpose(b) >> (16 * r)) as u16).collect::<Vec<_>>());
+        }
     }
 }
