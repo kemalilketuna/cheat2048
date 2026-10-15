@@ -1,0 +1,93 @@
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+use crate::board::{Board, count_distinct_tiles, count_empty, execute_move};
+use crate::heuristic::heur_board;
+
+#[derive(Default)]
+struct MulHasher(u64);
+impl Hasher for MulHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, _: &[u8]) {
+        unreachable!()
+    }
+    fn write_u64(&mut self, x: u64) {
+        self.0 = x.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+}
+
+const CPROB_THRESH: f32 = 0.0001;
+const CACHE_DEPTH_LIMIT: u32 = 15;
+
+struct Search {
+    cache: HashMap<Board, (u32, f32), BuildHasherDefault<MulHasher>>,
+    depth: u32,
+    depth_limit: u32,
+}
+
+impl Search {
+    fn chance_node(&mut self, b: Board, cprob: f32) -> f32 {
+        if cprob < CPROB_THRESH || self.depth >= self.depth_limit {
+            return heur_board(b);
+        }
+        if self.depth < CACHE_DEPTH_LIMIT {
+            if let Some(&(d, s)) = self.cache.get(&b) {
+                if d <= self.depth {
+                    return s;
+                }
+            }
+        }
+        let open = count_empty(b) as f32; // a legal move always leaves >= 1 empty cell
+        let cprob = cprob / open;
+        let mut res = 0.0;
+        for i in 0..16 {
+            if (b >> (4 * i)) & 0xF == 0 {
+                let tile = 1u64 << (4 * i);
+                res += self.max_node(b | tile, cprob * 0.9) * 0.9;
+                res += self.max_node(b | (tile << 1), cprob * 0.1) * 0.1;
+            }
+        }
+        res /= open;
+        if self.depth < CACHE_DEPTH_LIMIT {
+            self.cache.insert(b, (self.depth, res));
+        }
+        res
+    }
+
+    fn max_node(&mut self, b: Board, cprob: f32) -> f32 {
+        self.depth += 1;
+        let mut best = 0.0f32;
+        for mv in 0..4 {
+            let nb = execute_move(b, mv);
+            if nb != b {
+                best = best.max(self.chance_node(nb, cprob));
+            }
+        }
+        self.depth -= 1;
+        best
+    }
+}
+
+/// Best move for `b`, or -1 if no move is legal.
+pub fn best_move(b: Board) -> i32 {
+    let mut search = Search {
+        cache: HashMap::default(),
+        depth: 0,
+        depth_limit: count_distinct_tiles(b).saturating_sub(2).max(3),
+    };
+    let mut best = (-1, 0.0f32);
+    for mv in 0..4u8 {
+        let nb = execute_move(b, mv);
+        if nb == b {
+            continue;
+        }
+        search.cache.clear();
+        let score = search.chance_node(nb, 1.0) + 1e-6;
+        if score > best.1 {
+            best = (mv as i32, score);
+        }
+    }
+    best.0
+}
