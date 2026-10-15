@@ -70,24 +70,25 @@ impl Search {
     }
 }
 
-/// Best move for `b`, or -1 if no move is legal.
-pub fn best_move(b: Board) -> i32 {
+/// Expected value of playing `mv` on `b`, or -1 if the move is illegal.
+/// Each top-level move is independent, so callers can score the four moves in parallel.
+/// `extra_depth` searches that many plies deeper than the default depth for more accuracy.
+pub fn score_move(b: Board, mv: u8, extra_depth: u32) -> f32 {
+    let nb = execute_move(b, mv);
+    if nb == b {
+        return -1.0;
+    }
     let mut search = Search {
         cache: HashMap::default(),
         depth: 0,
-        depth_limit: count_distinct_tiles(b).saturating_sub(2).max(3),
+        depth_limit: count_distinct_tiles(b).saturating_sub(2).max(3) + extra_depth,
     };
-    let mut best = (-1, 0.0f32);
-    for mv in 0..4u8 {
-        let nb = execute_move(b, mv);
-        if nb == b {
-            continue;
-        }
-        search.cache.clear();
-        let score = search.chance_node(nb, 1.0) + 1e-6;
-        if score > best.1 {
-            best = (mv as i32, score);
-        }
-    }
-    best.0
+    search.chance_node(nb, 1.0) + 1e-6
+}
+
+/// Best move for `b`, or -1 if no move is legal.
+pub fn best_move(b: Board, extra_depth: u32) -> i32 {
+    let scores = [0, 1, 2, 3].map(|mv| score_move(b, mv, extra_depth));
+    let (mv, &score) = scores.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1)).unwrap();
+    if score < 0.0 { -1 } else { mv as i32 }
 }

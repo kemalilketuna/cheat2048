@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>cheat2048 bench</title>
+<pre id="out">running…</pre>
+<script type="module">
+  // Workers must pick the same move as a single-threaded search; prints timings for both.
+  import { bestMove, encode } from './bot.js';
+
+  const { instance } = await WebAssembly.instantiateStreaming(fetch('cheat2048.wasm'));
+  const singleBest = (b, extra) => {
+    const s = [0, 1, 2, 3].map(mv => instance.exports.wasm_score_move(b, mv, extra));
+    const best = Math.max(...s);
+    return best < 0 ? -1 : s.indexOf(best);
+  };
+
+  const boards = [
+    [[1024, 512, 256, 128], [8, 16, 32, 64], [4, 2, 0, 0], [2, 0, 0, 0]],
+    [[2048, 1024, 256, 64], [4, 32, 128, 16], [2, 8, 4, 2], [0, 2, 0, 0]],
+    [[4096, 2048, 512, 128], [16, 64, 256, 32], [8, 4, 16, 2], [2, 0, 4, 0]],
+  ].map(encode);
+
+  const time = async f => { const t = performance.now(); const r = await f(); return [r, performance.now() - t]; };
+  await bestMove(boards[0], 0); // warm up worker wasm + tables
+
+  const lines = [];
+  let ok = true;
+  for (const extra of [0, 1]) {
+    for (const [i, b] of boards.entries()) {
+      const [m1, t1] = await time(() => singleBest(b, extra));
+      const [m4, t4] = await time(() => bestMove(b, extra));
+      ok &&= m1 === m4;
+      lines.push(`extra ${extra} board ${i}: single ${t1.toFixed(0).padStart(5)} ms  workers ${t4.toFixed(0).padStart(5)} ms  move ${m1}/${m4}`);
+    }
+  }
+  lines.push(ok ? 'OK: workers match single-thread' : 'MISMATCH');
+  document.getElementById('out').textContent = lines.join('\n');
+  document.title = ok ? 'done' : 'mismatch';
+</script>

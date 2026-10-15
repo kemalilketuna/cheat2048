@@ -85,6 +85,14 @@ pub fn max_rank(b: Board) -> u8 {
     (0..16).map(|i| ((b >> (4 * i)) & 0xF) as u8).max().unwrap()
 }
 
+/// Spawns a tile like the real game (2 at 90%, 4 at 10%) using one random u64. Board must have an empty cell.
+pub fn spawn(b: Board, rand: u64) -> Board {
+    let empty: Vec<u32> = (0..16).filter(|i| (b >> (4 * i)) & 0xF == 0).collect();
+    let cell = empty[(rand % empty.len() as u64) as usize];
+    let rank = if (rand >> 32) % 10 == 0 { 2 } else { 1 };
+    b | rank << (4 * cell)
+}
+
 pub(crate) fn count_distinct_tiles(b: Board) -> u32 {
     let mask = (0..16).fold(0u16, |m, i| m | 1 << ((b >> (4 * i)) & 0xF));
     (mask >> 1).count_ones() // ignore empty cells
