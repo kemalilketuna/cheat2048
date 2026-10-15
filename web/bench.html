@@ -2,11 +2,13 @@
 <meta charset="utf-8">
 <title>cheat2048 bench</title>
 <pre id="out">running…</pre>
+<script src="bot.js"></script>
 <script type="module">
   // Workers must pick the same move as a single-threaded search; prints timings for both.
-  import { bestMove, encode } from './bot.js';
-
-  const { instance } = await WebAssembly.instantiateStreaming(fetch('cheat2048.wasm'));
+  const bytes = await (await fetch('cheat2048.wasm')).arrayBuffer();
+  const bot = await createBot(bytes);
+  const bestMove = (b, extra) => bot.bestMove(b, extra);
+  const { instance } = await WebAssembly.instantiate(bytes);
   const singleBest = (b, extra) => {
     const s = [0, 1, 2, 3].map(mv => instance.exports.wasm_score_move(b, mv, extra));
     const best = Math.max(...s);
