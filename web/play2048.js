@@ -33,7 +33,11 @@
 
   async function run(button) {
     const bot = await botReady;
+    // Loaded after the page (console / bookmarklet): no state until the next update, and the
+    // page re-sends nothing on resize/focus/visibility, so the player has to make the first move.
+    if (!latest) button.textContent = 'Bot: make a move';
     while (running) {
+      if (latest) button.textContent = 'Bot: on';
       if (latest?.state !== 'playing') {
         await nextUpdate(500); // game over / win dialog: wait until the player continues
         continue;
